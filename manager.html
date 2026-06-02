@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IIBS - Master Management & Payroll Portal</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f172a; color: white; padding: 1.5rem; }
+        .container { max-width: 75rem; margin: 0 auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; }
+        .header h2 { font-size: 1.75rem; color: #f8fafc; }
+        .btn-group { display: flex; gap: 0.75rem; }
+        .btn { padding: 0.6rem 1.2rem; border: none; border-radius: 0.375rem; font-weight: 600; cursor: pointer; }
+        .btn-blue { background: #2563eb; color: white; }
+        .btn-green { background: #16a34a; color: white; }
+        .controls-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+        .control-group { display: flex; flex-direction: column; gap: 0.35rem; }
+        .control-group label { font-size: 0.75rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; }
+        .select { background: #1e293b; border: 1px solid #475569; color: white; padding: 0.65rem; border-radius: 0.375rem; width: 100%; }
+        .card { background: #1e293b; border: 1px solid rgba(59, 130, 246, 0.15); border-radius: 0.5rem; padding: 1.5rem; }
+        .table { width: 100%; border-collapse: collapse; text-align: left; margin-top: 1rem; }
+        .table th { color: #93c5fd; padding: 0.85rem; border-bottom: 2px solid #475569; }
+        .table td { padding: 0.85rem; border-bottom: 1px solid #334155; }
+        .input-time { background: #0f172a; border: 1px solid #475569; color: white; padding: 0.35rem; border-radius: 0.25rem; width: 85px; text-align: center; }
+        .hours-badge { background: rgba(34, 197, 94, 0.15); color: #4ade80; padding: 0.35rem 0.6rem; border-radius: 0.25rem; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const DB_URL = "https://kvdb.io/6P7V6pS7U6M6pS7U6M6pS7/iibs_hours";
+
+        function generatePayPeriods() {
+            const periods = [{ label: "-- Show All Logged History --", start: "2000-01-01", end: "3000-01-01" }];
+            let start = new Date("2026-05-24T00:00:00");
+            for (let i = 0; i < 12; i++) {
+                let end = new Date(start); end.setDate(start.getDate() + 13);
+                periods.push({
+                    label: `${start.toLocaleDateString('en-US', {month:'short', day:'numeric'})} – ${end.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'})}`,
+                    start: start.toISOString().split('T')[0], end: end.toISOString().split('T')[0]
+                });
+                start = new Date(end); start.setDate(start.getDate() + 1);
+            }
+            return periods;
+        }
+
+        function ManagerApp() {
+            const [allTimeEntries, setAllTimeEntries] = useState({});
+            const [filterName, setFilterName] = useState('');
+            const [payPeriods] = useState(generatePayPeriods());
+            const [selectedPeriod, setSelectedPeriod] = useState(payPeriods[1]);
+
+            const [employees] = useState([
+                'Barton, Jr., Novelle', 'Boynes, Qeion', 'Chinnery, Claricia', 
+                'Da\'Silva, Henry', 'Gaston, Sylvester', 'Gumbs, Coy', 
+                'Jules, Watisha', 'Liburd, Anthony', 'Louis, Gabriel', 
+                'Noel, Raynesha', 'Smith, Tecari', 'Smith-Webster, Dayen', 'Turnbull, Rakeel'
+            ].sort());
+
+            const fetchCloudData = async () => {
+                try {
+                    const res = await fetch(DB_URL);
+                    if (res.ok) {
+                        const data = await res.json();
+                        setAllTimeEntries(data || {});
+                    }
+                } catch (e) { console.error(e); }
+            };
+
+            useEffect(() => { fetchCloudData(); }, []);
+
+            const handleManualTimeChange = async (emp, date, field, value) => {
+                const currentEntries = [...(allTimeEntries[emp] || [])];
+                const existingIndex = currentEntries.findIndex(e => e.date === date && e.type === field);
+                
+                if (existingIndex > -1) {
+                    if (value === '') currentEntries.splice(existingIndex, 1);
+                    else currentEntries[existingIndex].time = value;
+                } else if (value !== '') {
+                    currentEntries.push({ id: `${Date.now()}`, date: date, type: field, time: value });
+                }
+                
+                const newAllEntries = { ...allTimeEntries, [emp]: currentEntries };
+                setAllTimeEntries(newAllEntries);
+
+                await fetch(DB_URL, {
+                    method: 'POST',
+                    body: JSON.stringify(newAllEntries)
+                });
+            };
+
+            const calculateDayHours = (entries, date) => {
+                const dayEntries = entries.filter(e => e.date === date);
+                if (dayEntries.length === 0) return { total: '0.00', clockIn: '', clockOut: '' };
+                const ins = dayEntries.filter(e => e.type === 'clockIn').sort((a,b) => a.time.localeCompare(b.time));
+                const outs = dayEntries.filter(e => e.type === 'clockOut').sort((a,b) => a.time.localeCompare(b.time));
+                let totalMinutes = 0;
+                for(let i=0; i < ins.length; i++) {
+                    if (outs[i]) {
+                        const inT = new Date(`2000-01-01T${ins[i].time}`);
+                        const outT = new Date(`2000-01-01T${outs[i].time}`);
+                        totalMinutes += (outT - inT) / (1000 * 60);
+                    }
+                }
+                return { total: (totalMinutes / 60).toFixed(2), clockIn: ins[0]?.time || '', clockOut: outs[outs.length-1]?.time || '' };
+            };
+
+            const exportToExcel = () => {
+                let csvContent = "data:text/csv;charset=utf-8,Crew Member,Date,Clock In,Clock Out,Total Hours\r\n";
+                employees.filter(emp => !filterName || emp === filterName).forEach(emp => {
+                    const entries = allTimeEntries[emp] || [];
+                    const dates = [...new Set(entries.map(e => e.date))].filter(d => d >= selectedPeriod.start && d <= selectedPeriod.end);
+                    dates.forEach(date => {
+                        const stats = calculateDayHours(entries, date);
+                        csvContent += `"${emp}","${date}","${stats.clockIn}","${stats.clockOut}",${stats.total}\r\n`;
+                    });
+                });
+                const link = document.createElement("a");
+                link.setAttribute("href", encodeURI(csvContent));
+                link.setAttribute("download", `IIBS_Payroll.csv`);
+                document.body.appendChild(link); link.click(); document.body.removeChild(link);
+            };
+
+            return (
+                <div class="container">
+                    <div class="header">
+                        <h2>IIBS Master Payroll Dashboard</h2>
+                        <div class="btn-group">
+                            <button class="btn btn-blue" onClick={fetchCloudData}>Refresh</button>
+                            <button class="btn btn-green" onClick={exportToExcel}>Export (.CSV)</button>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="controls-grid">
+                            <div class="control-group">
+                                <label>Pay Period</label>
+                                <select class="select" value={payPeriods.indexOf(selectedPeriod)} onChange={(e) => setSelectedPeriod(payPeriods[e.target.value])}>
+                                    {payPeriods.map((p, idx) => <option key={idx} value={idx}>{p.label}</option>)}
+                                </select>
+                            </div>
+                            <div class="control-group">
+                                <label>Filter Crew</label>
+                                <select class="select" value={filterName} onChange={(e) => setFilterName(e.target.value)}>
+                                    <option value="">-- All Crew --</option>
+                                    {employees.map(emp => <option key={emp} value={emp}>{emp}</option>)}
+                                </select>
+                            </div>
+                        </div>
+                        <table class="table">
+                            <thead>
+                                <tr><th>Crew Member</th><th>Date</th><th>Clock In</th><th>Clock Out</th><th>Hours</th></tr>
+                            </thead>
+                            <tbody>
+                                {employees.filter(emp => !filterName || emp === filterName).map(emp => {
+                                    const entries = allTimeEntries[emp] || [];
+                                    const dates = [...new Set(entries.map(e => e.date))].filter(d => d >= selectedPeriod.start && d <= selectedPeriod.end).sort((a,b) => b.localeCompare(a));
+                                    return dates.map(date => {
+                                        const stats = calculateDayHours(entries, date);
+                                        return (
+                                            <tr key={`${emp}-${date}`}>
+                                                <td>{emp}</td><td>{date}</td>
+                                                <td><input type="text" class="input-time" value={stats.clockIn} onChange={(e) => handleManualTimeChange(emp, date, 'clockIn', e.target.value)} /></td>
+                                                <td><input type="text" class="input-time" value={stats.clockOut} onChange={(e) => handleManualTimeChange(emp, date, 'clockOut', e.target.value)} /></td>
+                                                <td><span class="hours-badge">{stats.total} Hrs</span></td>
+                                            </tr>
+                                        );
+                                    });
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<ManagerApp />);
+    </script>
+</body>
+</html>

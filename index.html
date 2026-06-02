@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IIBS Ferry Clock - Crew Portal</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f172a; color: white; padding: 1rem; display: flex; justify-content: center; }
+        .phone-container { width: 100%; max-width: 450px; background: #1e293b; border-radius: 1rem; padding: 1.5rem; box-shadow: 0 10px 25px rgba(0,0,0,0.3); border: 1px solid #334155; }
+        .header { text-align: center; margin-bottom: 1.5rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; }
+        .header h1 { font-size: 1.5rem; color: #f8fafc; }
+        .header p { color: #94a3b8; font-size: 0.85rem; margin-top: 0.25rem; }
+        .tab-group { display: flex; background: #0f172a; padding: 0.25rem; border-radius: 0.5rem; margin-bottom: 1.5rem; }
+        .tab { flex: 1; text-align: center; padding: 0.6rem; border-radius: 0.375rem; font-size: 0.9rem; font-weight: 600; cursor: pointer; border: none; color: #94a3b8; background: transparent; }
+        .tab.active { background: #2563eb; color: white; }
+        .form-group { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.25rem; }
+        .form-group label { font-size: 0.8rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; }
+        .select, .input { background: #0f172a; border: 1px solid #475569; color: white; padding: 0.75rem; border-radius: 0.5rem; font-size: 1rem; width: 100%; }
+        .btn { width: 100%; padding: 1rem; border: none; border-radius: 0.5rem; font-size: 1.1rem; font-weight: 700; cursor: pointer; transition: background 0.2s; margin-top: 0.5rem; }
+        .btn-green { background: #16a34a; color: white; }
+        .btn-blue { background: #2563eb; color: white; }
+        .time-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .status-msg { margin-top: 1rem; padding: 0.75rem; border-radius: 0.375rem; font-size: 0.9rem; text-align: center; font-weight: 500; background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState } = React;
+        
+        // Permanent open maritime database bucket
+        const DB_URL = "https://kvdb.io/6P7V6pS7U6M6pS7U6M6pS7/iibs_hours";
+
+        function CrewApp() {
+            const [activeTab, setActiveTab] = useState('live');
+            const [selectedCrew, setSelectedCrew] = useState('');
+            const [manualDate, setManualDate] = useState('');
+            const [clockInTime, setClockInTime] = useState('');
+            const [clockOutTime, setClockOutTime] = useState('');
+            const [status, setStatus] = useState('');
+
+            const [employees] = useState([
+                'Barton, Jr., Novelle', 'Boynes, Qeion', 'Chinnery, Claricia', 
+                'Da\'Silva, Henry', 'Gaston, Sylvester', 'Gumbs, Coy', 
+                'Jules, Watisha', 'Liburd, Anthony', 'Louis, Gabriel', 
+                'Noel, Raynesha', 'Smith, Tecari', 'Smith-Webster, Dayen', 'Turnbull, Rakeel'
+            ].sort());
+
+            const saveUpdate = async (updatedEntriesForCrew) => {
+                try {
+                    // Pull current main database record
+                    let currentDb = {};
+                    try {
+                        const res = await fetch(DB_URL);
+                        if(res.ok) currentDb = await res.json();
+                    } catch(e) {}
+
+                    // Merge and save back
+                    currentDb[selectedCrew] = updatedEntriesForCrew;
+                    const saveRes = await fetch(DB_URL, {
+                        method: 'POST',
+                        body: JSON.stringify(currentDb)
+                    });
+                    return saveRes.ok;
+                } catch (e) {
+                    return false;
+                }
+            };
+
+            const handleLiveClock = async (type) => {
+                if (!selectedCrew) return alert("Select your name first!");
+                setStatus('Saving to cloud...');
+                
+                const now = new Date();
+                const localDate = now.toLocaleDateString('sv-SE'); 
+                const localTime = now.toTimeString().split(' ')[0].substring(0, 5);
+
+                let currentEntries = [];
+                try {
+                    const res = await fetch(DB_URL);
+                    if(res.ok) { const d = await res.json(); currentEntries = d[selectedCrew] || []; }
+                } catch(e) {}
+
+                const cleanEntries = currentEntries.filter(e => !(e.date === localDate && e.type === type));
+                cleanEntries.push({ id: `${Date.now()}`, date: localDate, type: type, time: localTime });
+
+                const success = await saveUpdate(cleanEntries);
+                if (success) setStatus(`Logged ${type === 'clockIn' ? 'IN' : 'OUT'} at ${localTime}`);
+                else setStatus('Failed to update database. Connection issue.');
+            };
+
+            const handleManualSubmit = async (e) => {
+                e.preventDefault();
+                if (!selectedCrew || !manualDate) return alert("Fill in name and date!");
+                setStatus('Saving shift logs...');
+
+                let currentEntries = [];
+                try {
+                    const res = await fetch(DB_URL);
+                    if(res.ok) { const d = await res.json(); currentEntries = d[selectedCrew] || []; }
+                } catch(e) {}
+
+                let cleanEntries = currentEntries.filter(entry => entry.date !== manualDate);
+                if (clockInTime) cleanEntries.push({ id: `${Date.now()}-in`, date: manualDate, type: 'clockIn', time: clockInTime });
+                if (clockOutTime) cleanEntries.push({ id: `${Date.now()}-out`, date: manualDate, type: 'clockOut', time: clockOutTime });
+
+                const success = await saveUpdate(cleanEntries);
+                if (success) {
+                    setStatus(`Saved logs for ${manualDate}`);
+                    setManualDate(''); setClockInTime(''); setClockOutTime('');
+                } else {
+                    setStatus('Failed to update database.');
+                }
+            };
+
+            return (
+                <div class="phone-container">
+                    <div class="header">
+                        <h1>IIBS Maritime Timeclock</h1>
+                        <p>Inter-Island Boat Services Logistics</p>
+                    </div>
+                    <div class="form-group">
+                        <label>Select Your Name</label>
+                        <select class="select" value={selectedCrew} onChange={(e) => setSelectedCrew(e.target.value)}>
+                            <option value="">-- Choose Name --</option>
+                            {employees.map(name => <option key={name} value={name}>{name}</option>)}
+                        </select>
+                    </div>
+                    <div class="tab-group">
+                        <button class={`tab ${activeTab === 'live' ? 'active' : ''}`} onClick={() => setActiveTab('live')}>Live Stamp</button>
+                        <button class={`tab ${activeTab === 'manual' ? 'active' : ''}`} onClick={() => setActiveTab('manual')}>Log Past Shift</button>
+                    </div>
+                    {activeTab === 'live' ? (
+                        <div>
+                            <button class="btn btn-green" onClick={() => handleLiveClock('clockIn')} style={{marginBottom:'1rem'}}>📥 CLOCK IN</button>
+                            <button class="btn btn-blue" onClick={() => handleLiveClock('clockOut')}>📤 CLOCK OUT</button>
+                        </div>
+                    ) : (
+                        <form onSubmit={handleManualSubmit}>
+                            <div class="form-group">
+                                <label>Select Shift Date</label>
+                                <input type="date" class="input" value={manualDate} onChange={(e) => setManualDate(e.target.value)} required />
+                            </div>
+                            <div class="time-grid">
+                                <div class="form-group">
+                                    <label>Clock In</label>
+                                    <input type="time" class="input" value={clockInTime} onChange={(e) => setClockInTime(e.target.value)} />
+                                </div>
+                                <div class="form-group">
+                                    <label>Clock Out</label>
+                                    <input type="time" class="input" value={clockOutTime} onChange={(e) => setClockOutTime(e.target.value)} />
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-blue">Confirm & Submit Logs</button>
+                        </form>
+                    )}
+                    {status && <div class="status-msg">{status}</div>}
+                </div>
+            );
+        }
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<CrewApp />);
+    </script>
+</body>
+</html>
